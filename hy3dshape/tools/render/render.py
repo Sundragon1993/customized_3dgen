@@ -25,6 +25,32 @@ import shutil
 import mathutils
 import cv2
 
+os.environ["OPENCV_IO_ENABLE_OPENEXR"]="1"
+
+# import sys, subprocess
+
+# your_module = 'OpenEXR Imath opencv-python'
+# dir_p = sys.executable
+# print(dir_p)
+
+# install = (f' -m pip install -U {your_module}')
+# command = (dir_p + install)
+
+# command = (dir_p + " -m pip install --upgrade pip")
+# result = subprocess.run(command, shell=True, check=True, capture_output=True, encoding='utf-8')
+# print(result.stdout)
+
+# result = subprocess.run(command, shell=True, check=True, capture_output=True, encoding='utf-8')
+# if result.stderr:
+#     print("Blender errors:")
+#     print(result.stderr)
+# if result.stdout:
+#     print("Blender output:")
+#     print(result.stdout)
+
+# import cv2
+
+
 """=============== BLENDER ==============="""
 
 IMPORT_FUNCTIONS: Dict[str, Callable] = {
@@ -271,7 +297,7 @@ def ConvertNormalMap(input_exr, output_jpg):
         raise RuntimeError(f"Failed to load EXR file: {input_exr}")
     print(f"EXR shape: {exr_img.shape}, dtype: {exr_img.dtype}")
     normal = ((exr_img * 0.5 + 0.5) * 255).clip(0, 255).astype(np.uint8)
-    cv2.imwrite(output_jpg, normal)
+    # cv2.imwrite(output_jpg, normal)
     print(f"Saved normal map to {output_jpg}")
 
 

@@ -1,0 +1,834 @@
+{
+  "4": {
+    "inputs": {
+      "model_name": "Hunyuan3d-vae-v2-1-fp16.ckpt"
+    },
+    "class_type": "Hy3D21VAELoader",
+    "_meta": {
+      "title": "Hunyuan 3D 2.1 VAE Loader"
+    }
+  },
+  "9": {
+    "inputs": {
+      "box_v": 1.01,
+      "octree_resolution": 256,
+      "num_chunks": 64000,
+      "mc_level": 0,
+      "mc_algo": "mc",
+      "enable_flash_vdm": true,
+      "force_offload": false,
+      "vae": [
+        "4",
+        0
+      ],
+      "latents": [
+        "37",
+        0
+      ]
+    },
+    "class_type": "Hy3D21VAEDecode",
+    "_meta": {
+      "title": "Hunyuan 3D 2.1 VAE Decoder"
+    }
+  },
+  "14": {
+    "inputs": {
+      "image": "image (17).png"
+    },
+    "class_type": "Hy3D21LoadImageWithTransparency",
+    "_meta": {
+      "title": "Hunyuan 3D 2.1 Load Image with Transparency"
+    }
+  },
+  "19": {
+    "inputs": {
+      "camera_azimuths": "0, 90, 180, 270, 0, 180",
+      "camera_elevations": "0, 0, 0, 0, 90, -90",
+      "view_weights": "1, 0.5, 1, 0.5, 1, 1",
+      "ortho_scale": 1.1
+    },
+    "class_type": "Hy3D21CameraConfig",
+    "_meta": {
+      "title": "Hunyuan 3D 2.1 Camera Config"
+    }
+  },
+  "20": {
+    "inputs": {
+      "view_size": 768,
+      "steps": 20,
+      "guidance_scale": 3,
+      "texture_size": 1024,
+      "unwrap_mesh": false,
+      "seed": [
+        "62",
+        0
+      ],
+      "trimesh": [
+        "45",
+        0
+      ],
+      "camera_config": [
+        "19",
+        0
+      ],
+      "image": [
+        "61",
+        0
+      ]
+    },
+    "class_type": "Hy3DMultiViewsGenerator",
+    "_meta": {
+      "title": "Hunyuan 3D 2.1 MultiViews Generator"
+    }
+  },
+  "21": {
+    "inputs": {
+      "pipeline": [
+        "20",
+        0
+      ],
+      "camera_config": [
+        "19",
+        0
+      ],
+      "albedo": [
+        "115",
+        0
+      ],
+      "mr": [
+        "20",
+        2
+      ]
+    },
+    "class_type": "Hy3DBakeMultiViews",
+    "_meta": {
+      "title": "Hunyuan 3D 2.1 Bake MultiViews"
+    }
+  },
+  "output_node": {
+    "inputs": {
+      "model_file": [
+        "49",
+        3
+      ],
+      "image": ""
+    },
+    "class_type": "Preview3D",
+    "_meta": {
+      "title": "Final Preview 3D"
+    }
+  },
+  "30": {
+    "inputs": {
+      "value": 10000
+    },
+    "class_type": "INTConstant",
+    "_meta": {
+      "title": "INT Constant"
+    }
+  },
+  "37": {
+    "inputs": {
+      "model": "hunyuan3d-dit-v2-1-fp16.ckpt",
+      "steps": 25,
+      "guidance_scale": 7.5,
+      "seed": 0,
+      "image": [
+        "61",
+        0
+      ]
+    },
+    "class_type": "Hy3DMeshGenerator",
+    "_meta": {
+      "title": "Hunyuan 3D 2.1 Mesh Generator"
+    }
+  },
+  "43": {
+    "inputs": {
+      "remove_floaters": true,
+      "remove_degenerate_faces": true,
+      "reduce_faces": true,
+      "max_facenum": [
+        "30",
+        0
+      ],
+      "smooth_normals": false,
+      "trimesh": [
+        "9",
+        0
+      ]
+    },
+    "class_type": "Hy3D21PostprocessMesh",
+    "_meta": {
+      "title": "Hunyuan 3D 2.1 Post Process Trimesh"
+    }
+  },
+  "44": {
+    "inputs": {
+      "filename_prefix": "test_dragon",
+      "file_format": "glb",
+      "save_file": true,
+      "trimesh": [
+        "43",
+        0
+      ]
+    },
+    "class_type": "Hy3D21ExportMesh",
+    "_meta": {
+      "title": "Hunyuan 3D 2.1 Export Mesh"
+    }
+  },
+  "45": {
+    "inputs": {
+      "trimesh": [
+        "43",
+        0
+      ]
+    },
+    "class_type": "Hy3D21MeshUVWrap",
+    "_meta": {
+      "title": "Hunyuan 3D 2.1 Mesh UV Wrap"
+    }
+  },
+  "46": {
+    "inputs": {
+      "filename_prefix": "MV",
+      "images": [
+        "20",
+        1
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Image"
+    }
+  },
+  "49": {
+    "inputs": {
+      "output_mesh_name": "test_dragon_textured",
+      "pipeline": [
+        "21",
+        0
+      ],
+      "albedo": [
+        "21",
+        1
+      ],
+      "albedo_mask": [
+        "21",
+        2
+      ],
+      "mr": [
+        "21",
+        3
+      ],
+      "mr_mask": [
+        "21",
+        4
+      ]
+    },
+    "class_type": "Hy3DInPaint",
+    "_meta": {
+      "title": "Hunyuan 3D 2.1 InPaint"
+    }
+  },
+  "50": {
+    "inputs": {
+      "images": [
+        "49",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "Preview Image"
+    }
+  },
+  "51": {
+    "inputs": {
+      "images": [
+        "49",
+        1
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "Preview Image"
+    }
+  },
+  "54": {
+    "inputs": {
+      "model_file": [
+        "44",
+        0
+      ],
+      "image": ""
+    },
+    "class_type": "Preview3D",
+    "_meta": {
+      "title": "Preview 3D"
+    }
+  },
+  "59": {
+    "inputs": {
+      "mask": [
+        "61",
+        1
+      ]
+    },
+    "class_type": "MaskPreview+",
+    "_meta": {
+      "title": "🔧 Mask Preview"
+    }
+  },
+  "60": {
+    "inputs": {
+      "images": [
+        "61",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "Preview Image"
+    }
+  },
+  "61": {
+    "inputs": {
+      "model": "RMBG-2.0",
+      "sensitivity": 1,
+      "process_res": 1024,
+      "mask_blur": 0,
+      "mask_offset": 0,
+      "invert_output": false,
+      "refine_foreground": false,
+      "background": "Alpha",
+      "image": [
+        "14",
+        0
+      ]
+    },
+    "class_type": "RMBG",
+    "_meta": {
+      "title": "Remove Background (RMBG)"
+    }
+  },
+  "62": {
+    "inputs": {
+      "value": 3
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "Int"
+    }
+  },
+  "68": {
+    "inputs": {
+      "pixels": [
+        "84",
+        0
+      ],
+      "vae": [
+        "93",
+        2
+      ]
+    },
+    "class_type": "VAEEncode",
+    "_meta": {
+      "title": "VAE Encode"
+    }
+  },
+  "69": {
+    "inputs": {
+      "low_threshold": 0.05,
+      "high_threshold": 0.2,
+      "image": [
+        "84",
+        0
+      ]
+    },
+    "class_type": "Canny",
+    "_meta": {
+      "title": "Canny"
+    }
+  },
+  "70": {
+    "inputs": {
+      "strength": 1,
+      "start_percent": 0,
+      "end_percent": 1,
+      "positive_batch": [
+        "101",
+        0
+      ],
+      "negative_batch": [
+        "108",
+        0
+      ],
+      "control_net": [
+        "113",
+        0
+      ],
+      "image": [
+        "82",
+        0
+      ],
+      "vae": [
+        "93",
+        2
+      ]
+    },
+    "class_type": "BatchControlNetApply",
+    "_meta": {
+      "title": "Batch ControlNet Apply"
+    }
+  },
+  "76": {
+    "inputs": {
+      "strength": 1,
+      "start_percent": 0,
+      "end_percent": 1,
+      "positive_batch": [
+        "70",
+        0
+      ],
+      "negative_batch": [
+        "70",
+        1
+      ],
+      "control_net": [
+        "112",
+        0
+      ],
+      "image": [
+        "69",
+        0
+      ],
+      "vae": [
+        "93",
+        2
+      ]
+    },
+    "class_type": "BatchControlNetApply",
+    "_meta": {
+      "title": "Batch ControlNet Apply"
+    }
+  },
+  "78": {
+    "inputs": {
+      "images": [
+        "82",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "Refiner Depth Preview"
+    }
+  },
+  "79": {
+    "inputs": {
+      "images": [
+        "69",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "Refiner Canny Preview"
+    }
+  },
+  "81": {
+    "inputs": {
+      "da_model": [
+        "92",
+        0
+      ],
+      "images": [
+        "114",
+        0
+      ]
+    },
+    "class_type": "DepthAnything_V2",
+    "_meta": {
+      "title": "Depth Anything V2"
+    }
+  },
+  "82": {
+    "inputs": {
+      "upscale_method": "nearest-exact",
+      "width": 2048,
+      "height": 2048,
+      "crop": "center",
+      "image": [
+        "81",
+        0
+      ]
+    },
+    "class_type": "ImageScale",
+    "_meta": {
+      "title": "Upscale Image"
+    }
+  },
+  "84": {
+    "inputs": {
+      "upscale_method": "nearest-exact",
+      "width": 2048,
+      "height": 2048,
+      "crop": "center",
+      "image": [
+        "89",
+        0
+      ]
+    },
+    "class_type": "ImageScale",
+    "_meta": {
+      "title": "Upscale Image"
+    }
+  },
+  "85": {
+    "inputs": {
+      "images": [
+        "87",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "Upscaled and Refined Multiview"
+    }
+  },
+  "87": {
+    "inputs": {
+      "samples": [
+        "88",
+        0
+      ],
+      "vae": [
+        "93",
+        2
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "88": {
+    "inputs": {
+      "seed": 659686856348265,
+      "steps": 10,
+      "cfg": 2,
+      "sampler_name": "dpmpp_2m",
+      "scheduler": "karras",
+      "denoise": 0.25,
+      "model": [
+        "93",
+        0
+      ],
+      "positive_batch": [
+        "76",
+        0
+      ],
+      "negative_batch": [
+        "76",
+        1
+      ],
+      "latent_image": [
+        "68",
+        0
+      ]
+    },
+    "class_type": "KSamplerBatch",
+    "_meta": {
+      "title": "KSampler Batch"
+    }
+  },
+  "89": {
+    "inputs": {
+      "upscale_model": [
+        "90",
+        0
+      ],
+      "image": [
+        "114",
+        0
+      ]
+    },
+    "class_type": "ImageUpscaleWithModel",
+    "_meta": {
+      "title": "Upscale Image (using Model)"
+    }
+  },
+  "90": {
+    "inputs": {
+      "model_name": "4x-UltraSharp.pth"
+    },
+    "class_type": "UpscaleModelLoader",
+    "_meta": {
+      "title": "Load Upscale Model"
+    }
+  },
+  "92": {
+    "inputs": {
+      "model": "depth_anything_v2_vitl_fp32.safetensors"
+    },
+    "class_type": "DownloadAndLoadDepthAnythingV2Model",
+    "_meta": {
+      "title": "DownloadAndLoadDepthAnythingV2Model"
+    }
+  },
+  "93": {
+    "inputs": {
+      "ckpt_name": "dynavisionxl0557Fp16.safetensors"
+    },
+    "class_type": "CheckpointLoaderSimple",
+    "_meta": {
+      "title": "Load Checkpoint"
+    }
+  },
+  "98": {
+    "inputs": {
+      "insertion_key": "{x}",
+      "indices": "0",
+      "insertion": "side view, back view",
+      "batch_prompts": [
+        "109",
+        0
+      ]
+    },
+    "class_type": "BatchPromptInsertByIndex",
+    "_meta": {
+      "title": "FRONT VIEW | Batch Prompt Insert By Index"
+    }
+  },
+  "99": {
+    "inputs": {
+      "insertion_key": "{x}",
+      "indices": "1,3",
+      "insertion": "(side view:1.2)",
+      "batch_prompts": [
+        "111",
+        0
+      ]
+    },
+    "class_type": "BatchPromptInsertByIndex",
+    "_meta": {
+      "title": "SIDE VIEWS | Batch Prompt Insert By Index"
+    }
+  },
+  "100": {
+    "inputs": {
+      "insertion_key": "{x}",
+      "indices": "1,3",
+      "insertion": "front view",
+      "batch_prompts": [
+        "98",
+        0
+      ]
+    },
+    "class_type": "BatchPromptInsertByIndex",
+    "_meta": {
+      "title": "SIDE VIEWS  | Batch Prompt Insert By Index"
+    }
+  },
+  "101": {
+    "inputs": {
+      "batch_prompts": [
+        "106",
+        0
+      ],
+      "clip_model": [
+        "93",
+        1
+      ]
+    },
+    "class_type": "ClipTextEncodeBatch",
+    "_meta": {
+      "title": "Clip Text Encode Batch"
+    }
+  },
+  "102": {
+    "inputs": {
+      "insertion_key": "{x}",
+      "indices": "2",
+      "insertion": "back, (back of the head:1.2), rear view",
+      "batch_prompts": [
+        "99",
+        0
+      ]
+    },
+    "class_type": "BatchPromptInsertByIndex",
+    "_meta": {
+      "title": "REAR VIEW | Batch Prompt Insert By Index"
+    }
+  },
+  "103": {
+    "inputs": {
+      "insertion_key": "{x}",
+      "indices": "4",
+      "insertion": "(top view:1.2)",
+      "batch_prompts": [
+        "102",
+        0
+      ]
+    },
+    "class_type": "BatchPromptInsertByIndex",
+    "_meta": {
+      "title": "REAR VIEW | Batch Prompt Insert By Index"
+    }
+  },
+  "104": {
+    "inputs": {
+      "insertion_key": "{x}",
+      "indices": "2",
+      "insertion": "face, lips, eyes, nose",
+      "batch_prompts": [
+        "100",
+        0
+      ]
+    },
+    "class_type": "BatchPromptInsertByIndex",
+    "_meta": {
+      "title": "REAR VIEW | Batch Prompt Insert By Index"
+    }
+  },
+  "105": {
+    "inputs": {
+      "insertion_key": "{x}",
+      "indices": "4",
+      "insertion": "face, lips, eyes, nose",
+      "batch_prompts": [
+        "104",
+        0
+      ]
+    },
+    "class_type": "BatchPromptInsertByIndex",
+    "_meta": {
+      "title": "REAR VIEW | Batch Prompt Insert By Index"
+    }
+  },
+  "106": {
+    "inputs": {
+      "insertion_key": "{x}",
+      "indices": "5",
+      "insertion": "(bottom view:1.2)",
+      "batch_prompts": [
+        "103",
+        0
+      ]
+    },
+    "class_type": "BatchPromptInsertByIndex",
+    "_meta": {
+      "title": "REAR VIEW | Batch Prompt Insert By Index"
+    }
+  },
+  "107": {
+    "inputs": {
+      "insertion_key": "{x}",
+      "indices": "5",
+      "insertion": "face, lips, eyes, nose",
+      "batch_prompts": [
+        "105",
+        0
+      ]
+    },
+    "class_type": "BatchPromptInsertByIndex",
+    "_meta": {
+      "title": "REAR VIEW | Batch Prompt Insert By Index"
+    }
+  },
+  "108": {
+    "inputs": {
+      "batch_prompts": [
+        "107",
+        0
+      ],
+      "clip_model": [
+        "93",
+        1
+      ]
+    },
+    "class_type": "ClipTextEncodeBatch",
+    "_meta": {
+      "title": "Clip Text Encode Batch"
+    }
+  },
+  "109": {
+    "inputs": {
+      "prompt_template": "{x}, shadows, shading, highlights, lighting, ambient occlusion, gradients, 3D render, photorealistic, realistic, photograph, complex details, intricate patterns, noise, grain, messy, blurry, jpeg artifacts, watermark, text, signature, border, frame, seams, dirt, grime, dust, scratches, battle damage\n",
+      "batch_size": 6
+    },
+    "class_type": "BatchPromptTemplate",
+    "_meta": {
+      "title": "Batch Prompt Template"
+    }
+  },
+  "110": {
+    "inputs": {
+      "prompt_template": "{x}, (micro details:1.2), chibi Forgotten Marionette, creepy-cute horror, stylized game asset texture, hand-painted PBR material, rough burlap sackcloth, canvas fabric, mismatched plastic button eyes, thick dark yarn stitches, Archero game style, simple details, clean, 4K, seamless texture",
+      "batch_size": 6
+    },
+    "class_type": "BatchPromptTemplate",
+    "_meta": {
+      "title": "Batch Prompt Template"
+    }
+  },
+  "111": {
+    "inputs": {
+      "insertion_key": "{x}",
+      "indices": "0",
+      "insertion": "(front view:1.2)",
+      "batch_prompts": [
+        "110",
+        0
+      ]
+    },
+    "class_type": "BatchPromptInsertByIndex",
+    "_meta": {
+      "title": "FRONT VIEW | Batch Prompt Insert By Index"
+    }
+  },
+  "112": {
+    "inputs": {
+      "control_net_name": "control-lora-canny-rank256.safetensors"
+    },
+    "class_type": "ControlNetLoader",
+    "_meta": {
+      "title": "Load ControlNet Model"
+    }
+  },
+  "113": {
+    "inputs": {
+      "control_net_name": "control-lora-depth-rank256.safetensors"
+    },
+    "class_type": "ControlNetLoader",
+    "_meta": {
+      "title": "Load ControlNet Model"
+    }
+  },
+  "114": {
+    "inputs": {
+      "images": [
+        "20",
+        1
+      ]
+    },
+    "class_type": "ImageListToTensor",
+    "_meta": {
+      "title": "Image List To Tensor"
+    }
+  },
+  "115": {
+    "inputs": {
+      "images": [
+        "87",
+        0
+      ]
+    },
+    "class_type": "ImageTensorToList",
+    "_meta": {
+      "title": "Image Tensor To List"
+    }
+  }
+}

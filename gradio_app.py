@@ -14,6 +14,10 @@
 
 # Apply torchvision compatibility fix before other imports
 
+import os
+os.environ["HF_HOME"] = "/data/luontv/3dSceneGen/hf_cache"
+os.environ["CUDA_VISIBLE_DEVICES"] = "2"  # Set to your desired GPU device ID
+
 import sys
 sys.path.insert(0, './hy3dshape')
 sys.path.insert(0, './hy3dpaint')
@@ -27,8 +31,15 @@ except ImportError:
 except Exception as e:
     print(f"Warning: Failed to apply torchvision fix: {e}")
 
+from llm import enhance_flux_prompt, base64_to_pil
+import requests
+import json
+from comfy_client import ComfyUIClient
 
-import os
+COMFY_OUTPUT_DIR = "/data/luontv/3dSceneGen/ComfyUI/output/"
+COMFY_INPUT_DIR = "/data/luontv/3dSceneGen/ComfyUI/input/"
+TMP_SAVE_DIR = "/data/luontv/3dSceneGen/Hunyuan3D-2.1/comfy_output_dir/"
+
 import random
 import shutil
 import subprocess
@@ -228,6 +239,7 @@ def _gen_shape(
     check_box_rembg=False,
     num_chunks=200000,
     randomize_seed: bool = False,
+    num_face=10000
 ):
     if not MV_MODE and image is None and caption is None:
         raise gr.Error("Please provide either a caption or an image.")
@@ -268,28 +280,22 @@ def _gen_shape(
     time_meta = {}
 
     if image is None:
-        start_time = time.time()
-        try:
-            image = t2i_worker(caption)
-        except Exception as e:
-            raise gr.Error(f"Text to 3D is disable. \
-            Please enable it by `python gradio_app.py --enable_t23d`.")
-        time_meta['text2image'] = time.time() - start_time
+        raise gr.Error(f"Please click generate image button first to generate input image.")
 
     # remove disk io to make responding faster, uncomment at your will.
     # image.save(os.path.join(save_folder, 'input.png'))
-    if MV_MODE:
-        start_time = time.time()
-        for k, v in image.items():
-            if check_box_rembg or v.mode == "RGB":
-                img = rmbg_worker(v.convert('RGB'))
-                image[k] = img
-        time_meta['remove background'] = time.time() - start_time
-    else:
-        if check_box_rembg or image.mode == "RGB":
-            start_time = time.time()
-            image = rmbg_worker(image.convert('RGB'))
-            time_meta['remove background'] = time.time() - start_time
+    # if MV_MODE:
+    #     start_time = time.time()
+    #     for k, v in image.items():
+    #         if check_box_rembg or v.mode == "RGB":
+    #             img = rmbg_worker(v.convert('RGB'))
+    #             image[k] = img
+    #     time_meta['remove background'] = time.time() - start_time
+    # else:
+    #     if check_box_rembg or image.mode == "RGB":
+    #         start_time = time.time()
+    #         image = rmbg_worker(image.convert('RGB'))
+    #         time_meta['remove background'] = time.time() - start_time
 
     # remove disk io to make responding faster, uncomment at your will.
     # image.save(os.path.join(save_folder, 'rembg.png'))
@@ -297,23 +303,38 @@ def _gen_shape(
     # image to white model
     start_time = time.time()
 
-    generator = torch.Generator()
-    generator = generator.manual_seed(int(seed))
-    outputs = i23d_worker(
-        image=image,
-        num_inference_steps=steps,
-        guidance_scale=guidance_scale,
-        generator=generator,
-        octree_resolution=octree_resolution,
-        num_chunks=num_chunks,
-        output_type='mesh'
-    )
-    time_meta['shape generation'] = time.time() - start_time
-    logger.info("---Shape generation takes %s seconds ---" % (time.time() - start_time))
+    # generator = torch.Generator()
+    # generator = generator.manual_seed(int(seed))
+    # outputs = i23d_worker(
+    #     image=image,
+    #     num_inference_steps=steps,
+    #     guidance_scale=guidance_scale,
+    #     generator=generator,
+    #     octree_resolution=octree_resolution,
+    #     num_chunks=num_chunks,
+    #     output_type='mesh'
+    # )
 
-    tmp_start = time.time()
-    mesh = export_to_trimesh(outputs)[0]
-    time_meta['export to trimesh'] = time.time() - tmp_start
+    input_name = image.split('/')[-1]
+    output_name = input_name.split('.')[0]
+    # output_name = "Hy21_Mesh.glb"
+    shutil.copy(image, COMFY_INPUT_DIR)
+    comfy_client = ComfyUIClient()
+    output_mesh_file = comfy_client.gen_mesh(input_name, output_name, num_face, seed)
+    print(output_mesh_file)
+    mesh = trimesh.load(COMFY_OUTPUT_DIR + output_mesh_file, force='mesh')
+    # export mesh
+    path = os.path.join(save_folder, 'white_mesh.glb')
+    shutil.copy(COMFY_OUTPUT_DIR + output_mesh_file, path)
+
+    time_meta['shape generation'] = time.time() - start_time
+    # logger.info("---Shape generation takes %s seconds ---" % (time.time() - start_time))
+
+    # tmp_start = time.time()
+    # mesh = export_to_trimesh(outputs)[0]
+
+
+    # time_meta['export to trimesh'] = time.time() - tmp_start
 
     stats['number_of_faces'] = mesh.faces.shape[0]
     stats['number_of_vertices'] = mesh.vertices.shape[0]
@@ -321,6 +342,47 @@ def _gen_shape(
     stats['time'] = time_meta
     main_image = image if not MV_MODE else image['front']
     return mesh, main_image, save_folder, stats, seed
+
+def gen_image(caption, num_img):
+    time_meta = {}
+    start_time = time.time()
+    try:
+        # generate prompt
+        # sys_messages = form_sys_messages(sys_prompt, sample_user_contents, sample_assistant_contents)
+        # prompt = query(sys_messages, caption)
+        llm_res = enhance_flux_prompt(caption)
+        llm_res = json.loads(llm_res)
+        prompt = llm_res['main_prompt']
+        texture_prompt = llm_res['texture_prompt']
+        # generate image
+        time_meta['prompt generation (by GPT 4o)'] = time.time() - start_time
+        start_time = time.time()
+        print(f"Generating image for caption:\n{prompt}\nUsing Flux1.Dev model...")
+
+        json_data = {
+            "prompt": prompt,
+            "width": 1024,
+            "height": 1024,
+            "enable_turbo_lora": True,
+            "cfg": 3.5,
+            "num_imgs": num_img,
+            "seed": -1
+        }
+        res = requests.post(
+            "http://gio-dnd-local3090.vnggames.net:7873/flux_txt2img",
+            json=json_data
+        )
+        img_base64 = res.json()['images']
+        images = [base64_to_pil(img) for img in img_base64]
+        print("Image generation complete.")
+        # images[0].save("flux_output.png")
+        # image = t2i_worker(caption)
+    except Exception as e:
+        raise gr.Error(f"Text to 3D is disable. \
+        Please enable it by `python gradio_app.py --enable_t23d`.")
+    time_meta['text2image'] = time.time() - start_time
+    print(time_meta)
+    return images, prompt, texture_prompt
 
 @spaces.GPU(duration=60)
 def generation_all(
@@ -337,25 +399,76 @@ def generation_all(
     check_box_rembg=False,
     num_chunks=200000,
     randomize_seed: bool = False,
+    texture_prompt='',
+    num_face=10000
 ):
     start_time_0 = time.time()
-    mesh, image, save_folder, stats, seed = _gen_shape(
-        caption,
-        image,
-        mv_image_front=mv_image_front,
-        mv_image_back=mv_image_back,
-        mv_image_left=mv_image_left,
-        mv_image_right=mv_image_right,
-        steps=steps,
-        guidance_scale=guidance_scale,
-        seed=seed,
-        octree_resolution=octree_resolution,
-        check_box_rembg=check_box_rembg,
-        num_chunks=num_chunks,
-        randomize_seed=randomize_seed,
-    )
-    path = export_mesh(mesh, save_folder, textured=False)
-    
+    # mesh, image, save_folder, stats, seed = _gen_shape(
+    #     caption,
+    #     image,
+    #     mv_image_front=mv_image_front,
+    #     mv_image_back=mv_image_back,
+    #     mv_image_left=mv_image_left,
+    #     mv_image_right=mv_image_right,
+    #     steps=steps,
+    #     guidance_scale=guidance_scale,
+    #     seed=seed,
+    #     octree_resolution=octree_resolution,
+    #     check_box_rembg=check_box_rembg,
+    #     num_chunks=num_chunks,
+    #     randomize_seed=randomize_seed,
+    # )
+
+    if not MV_MODE and image is None and caption is None:
+        raise gr.Error("Please provide either a caption or an image.")
+
+    seed = int(randomize_seed_fn(seed, randomize_seed))
+
+    octree_resolution = int(octree_resolution)
+    if caption: print('prompt is', caption)
+    save_folder = gen_save_folder()
+    stats = {
+        'model': {
+            'shapegen': f'{args.model_path}/{args.subfolder}',
+            'texgen': f'{args.texgen_model_path}',
+        },
+        'params': {
+            'caption': caption,
+            'steps': steps,
+            'guidance_scale': guidance_scale,
+            'seed': seed,
+            'octree_resolution': octree_resolution,
+            'check_box_rembg': check_box_rembg,
+            'num_chunks': num_chunks,
+        }
+    }
+    time_meta = {}
+
+    if image is None:
+        raise gr.Error(f"Please click generate image button first to generate input image.")
+
+    start_time = time.time()
+
+    input_name = image.split('/')[-1]
+    output_name = input_name.split('.')[0]
+    # output_name = "Hy21_Mesh.glb"
+    shutil.copy(image, COMFY_INPUT_DIR)
+    comfy_client = ComfyUIClient()
+    output_mesh_file = comfy_client.gen_textured_mesh(input_name, output_name, texture_prompt, num_face, seed)
+    print(output_mesh_file)
+    mesh = trimesh.load(COMFY_OUTPUT_DIR + output_mesh_file, force='mesh')
+
+    time_meta['textured shape generation'] = time.time() - start_time
+
+    stats['number_of_faces'] = mesh.faces.shape[0]
+    stats['number_of_vertices'] = mesh.vertices.shape[0]
+
+    stats['time'] = time_meta
+
+    # export the mesh
+    # path = export_mesh(mesh, save_folder, textured=True)
+    path = os.path.join(save_folder, 'textured_mesh.glb')
+    shutil.copy(COMFY_OUTPUT_DIR + output_mesh_file, path)
 
     print(path)
     print('='*40)
@@ -366,30 +479,30 @@ def generation_all(
     # logger.info("---Postprocessing takes %s seconds ---" % (time.time() - tmp_time))
     # stats['time']['postprocessing'] = time.time() - tmp_time
 
-    tmp_time = time.time()
-    mesh = face_reduce_worker(mesh)
+    # tmp_time = time.time()
+    # mesh = face_reduce_worker(mesh)
 
     # path = export_mesh(mesh, save_folder, textured=False, type='glb')
-    path = export_mesh(mesh, save_folder, textured=False, type='obj') # 这样操作也会 core dump
+    # path = export_mesh(mesh, save_folder, textured=False, type='obj') # 这样操作也会 core dump
 
-    logger.info("---Face Reduction takes %s seconds ---" % (time.time() - tmp_time))
-    stats['time']['face reduction'] = time.time() - tmp_time
+    # logger.info("---Face Reduction takes %s seconds ---" % (time.time() - tmp_time))
+    # stats['time']['face reduction'] = time.time() - tmp_time
 
-    tmp_time = time.time()
+    # tmp_time = time.time()
 
-    text_path = os.path.join(save_folder, f'textured_mesh.obj')
-    path_textured = tex_pipeline(mesh_path=path, image_path=image, output_mesh_path=text_path, save_glb=False)
+    # text_path = os.path.join(save_folder, f'textured_mesh.obj')
+    # path_textured = tex_pipeline(mesh_path=path, image_path=image, output_mesh_path=text_path, save_glb=False)
         
-    logger.info("---Texture Generation takes %s seconds ---" % (time.time() - tmp_time))
-    stats['time']['texture generation'] = time.time() - tmp_time
+    # logger.info("---Texture Generation takes %s seconds ---" % (time.time() - tmp_time))
+    # stats['time']['texture generation'] = time.time() - tmp_time
 
-    tmp_time = time.time()
+    # tmp_time = time.time()
     # Convert textured OBJ to GLB using obj2gltf with PBR support
-    glb_path_textured = os.path.join(save_folder, 'textured_mesh.glb')
-    conversion_success = quick_convert_with_obj2gltf(path_textured, glb_path_textured)
+    # glb_path_textured = os.path.join(save_folder, 'textured_mesh.glb')
+    # conversion_success = quick_convert_with_obj2gltf(path_textured, glb_path_textured)
 
-    logger.info("---Convert textured OBJ to GLB takes %s seconds ---" % (time.time() - tmp_time))
-    stats['time']['convert textured OBJ to GLB'] = time.time() - tmp_time
+    # logger.info("---Convert textured OBJ to GLB takes %s seconds ---" % (time.time() - tmp_time))
+    # stats['time']['convert textured OBJ to GLB'] = time.time() - tmp_time
     stats['time']['total'] = time.time() - start_time_0
     model_viewer_html_textured = build_model_viewer_html(save_folder, 
                                                          height=HTML_HEIGHT, 
@@ -398,10 +511,11 @@ def generation_all(
         torch.cuda.empty_cache()
     return (
         gr.update(value=path),
-        gr.update(value=glb_path_textured),
+        gr.update(value=path),
         model_viewer_html_textured,
         stats,
         seed,
+        gr.update(value=path, interactive=True)
     )
 
 @spaces.GPU(duration=60)
@@ -419,6 +533,7 @@ def shape_generation(
     check_box_rembg=False,
     num_chunks=200000,
     randomize_seed: bool = False,
+    num_face=10000
 ):
     start_time_0 = time.time()
     mesh, image, save_folder, stats, seed = _gen_shape(
@@ -435,11 +550,14 @@ def shape_generation(
         check_box_rembg=check_box_rembg,
         num_chunks=num_chunks,
         randomize_seed=randomize_seed,
+        num_face=num_face
     )
     stats['time']['total'] = time.time() - start_time_0
     mesh.metadata['extras'] = stats
 
-    path = export_mesh(mesh, save_folder, textured=False)
+    # path = export_mesh(mesh, save_folder, textured=False)
+    path = os.path.join(save_folder, 'white_mesh.glb')
+
     model_viewer_html = build_model_viewer_html(save_folder, height=HTML_HEIGHT, width=HTML_WIDTH)
     if args.low_vram_mode:
         torch.cuda.empty_cache()
@@ -448,8 +566,14 @@ def shape_generation(
         model_viewer_html,
         stats,
         seed,
+        gr.update(value=path, interactive=True)
     )
 
+def on_image_select(evt: gr.SelectData):
+    # evt.index is the index of the selected image
+    # evt.value is the value of the selected image (its path or URL)
+    # print(f"Selected image: {evt.value} at index {evt.index}")
+    return gr.update(value=evt.value["image"]["path"])
 
 def build_app():
     title = 'Hunyuan3D-2: High Resolution Textured 3D Assets Generation'
@@ -458,7 +582,7 @@ def build_app():
     if 'mini' in args.subfolder:
         title = 'Hunyuan3D-2mini: Strong 0.6B Image to Shape Generator'
 
-    title = 'Hunyuan-3D-2.1'
+    title = 'VNG 3D Generation'
         
     if TURBO_MODE:
         title = title.replace(':', '-Turbo: Fast ')
@@ -467,9 +591,6 @@ def build_app():
     <div style="font-size: 2em; font-weight: bold; text-align: center; margin-bottom: 5px">
 
     {title}
-    </div>
-    <div align="center">
-    Tencent Hunyuan3D Team
     </div>
     """
     custom_css = """
@@ -493,12 +614,23 @@ def build_app():
             with gr.Column(scale=3):
                 with gr.Tabs(selected='tab_img_prompt') as tabs_prompt:
                     with gr.Tab('Image Prompt', id='tab_img_prompt', visible=not MV_MODE) as tab_ip:
-                        image = gr.Image(label='Image', type='pil', image_mode='RGBA', height=290)
-                        caption = gr.State(None)
-#                    with gr.Tab('Text Prompt', id='tab_txt_prompt', visible=HAS_T2I and not MV_MODE) as tab_tp:
-#                        caption = gr.Textbox(label='Text Prompt',
-#                                             placeholder='HunyuanDiT will be used to generate image.',
-#                                             info='Example: A 3D model of a cute cat, white background')
+                        image = gr.Image(label='Image', image_mode='RGBA', height=290, type='filepath')
+                        # caption = gr.State(None)
+                    # with gr.Tab('Text Prompt', id='tab_txt_prompt', visible=HAS_T2I and not MV_MODE) as tab_tp:
+                        caption = gr.Textbox(label='Text Prompt',
+                                            placeholder='Prompt will be used to generate image',
+                                            info='Example: a ice dragon boss')
+                        num_img = gr.Slider(
+                            label='Number of Images',
+                            minimum=1,
+                            maximum=4,
+                            step=1,
+                            value=2
+                        )
+                        # char_prompt = gr.Textbox(label='Character Prompt',
+                        #                     placeholder='Enhanced prompt will be used to generate image')
+                        # texture_prompt = gr.Textbox(label='Texture Prompt',
+                        #                     placeholder='Texture prompt will be used to refine generated texture',)
                     with gr.Tab('MultiView Prompt', visible=MV_MODE) as tab_mv:
                         # gr.Label('Please upload at least one front image.')
                         with gr.Row():
@@ -513,6 +645,7 @@ def build_app():
                                                       min_width=100, elem_classes='mv-image')
 
                 with gr.Row():
+                    btn_img = gr.Button(value='Gen Image', variant='primary', min_width=100, visible=HAS_T2I)
                     btn = gr.Button(value='Gen Shape', variant='primary', min_width=100)
                     btn_all = gr.Button(value='Gen Textured Shape',
                                         variant='primary',
@@ -563,6 +696,13 @@ Fast for very complex cases, Standard seldom use.',
                                                           minimum=16, 
                                                           value=256, 
                                                           label='Octree Resolution')
+                            num_face = gr.Slider(
+                                label='(Mesh) Number of Face',
+                                minimum=5000,
+                                maximum=200000,
+                                step=1000,
+                                value=10000
+                            )
                         with gr.Row():
                             cfg_scale = gr.Number(value=5.0, label='Guidance Scale', min_width=100)
                             num_chunks = gr.Slider(maximum=5000000, minimum=1000, value=8000,
@@ -571,39 +711,57 @@ Fast for very complex cases, Standard seldom use.',
                         with gr.Row():
                             file_type = gr.Dropdown(label='File Type', 
                                                     choices=SUPPORTED_FORMATS,
-                                                    value='glb', min_width=100)
+                                                    value='glb', min_width=100, visible=False)
                             reduce_face = gr.Checkbox(label='Simplify Mesh', 
-                                                      value=False, min_width=100)
+                                                      value=False, min_width=100, visible=False)
                             export_texture = gr.Checkbox(label='Include Texture', value=False,
                                                          visible=False, min_width=100)
-                        target_face_num = gr.Slider(maximum=1000000, minimum=100, value=10000,
-                                                    label='Target Face Number')
+                        # target_face_num = gr.Slider(maximum=1000000, minimum=100, value=10000,
+                        #                             label='Target Face Number')
                         with gr.Row():
-                            confirm_export = gr.Button(value="Transform", min_width=100)
+                            confirm_export = gr.Button(value="Transform", min_width=100, visible=False)
                             file_export = gr.DownloadButton(label="Download", variant='primary',
                                                             interactive=False, min_width=100)
 
             with gr.Column(scale=6):
-                with gr.Tabs(selected='gen_mesh_panel') as tabs_output:
+                with gr.Tabs(selected='gen_image_panel') as tabs_output:
+                    with gr.Tab('Generated Images', id='gen_image_panel'):
+                        image_out = gr.Gallery(label='Generated Image', type='pil')
                     with gr.Tab('Generated Mesh', id='gen_mesh_panel'):
                         html_gen_mesh = gr.HTML(HTML_OUTPUT_PLACEHOLDER, label='Output')
-                    with gr.Tab('Exporting Mesh', id='export_mesh_panel'):
+                    with gr.Tab('Exporting Mesh', id='export_mesh_panel', visible=False):
                         html_export_mesh = gr.HTML(HTML_OUTPUT_PLACEHOLDER, label='Output')
                     with gr.Tab('Mesh Statistic', id='stats_panel'):
                         stats = gr.Json({}, label='Mesh Stats')
 
             with gr.Column(scale=3 if MV_MODE else 2):
                 with gr.Tabs(selected='tab_img_gallery') as gallery:
-                    with gr.Tab('Image to 3D Gallery', 
+                    with gr.Tab('Information', 
                                 id='tab_img_gallery', 
                                 visible=not MV_MODE) as tab_gi:
                         with gr.Row():
-                            gr.Examples(examples=example_is, inputs=[image],
-                                        label=None, examples_per_page=18)
+                            char_prompt = gr.Textbox(label='Character Prompt',
+                                            placeholder='Enhanced prompt will be used to generate image')
+                            texture_prompt = gr.Textbox(label='Texture Prompt',
+                                            placeholder='Texture prompt will be used to refine generated texture',)
+                            # gr.Examples(examples=example_is, inputs=[image],
+                            #             label=None, examples_per_page=18)
 
         tab_ip.select(fn=lambda: gr.update(selected='tab_img_gallery'), outputs=gallery)
         #if HAS_T2I:
         #    tab_tp.select(fn=lambda: gr.update(selected='tab_txt_gallery'), outputs=gallery)
+
+        image_out.select(
+            on_image_select,
+            # inputs=[image_out],
+            outputs=image
+        )
+
+        btn_img.click(
+            gen_image,
+            inputs=[caption, num_img],
+            outputs=[image_out, char_prompt, texture_prompt]
+        )
 
         btn.click(
             shape_generation,
@@ -621,12 +779,12 @@ Fast for very complex cases, Standard seldom use.',
                 check_box_rembg,
                 num_chunks,
                 randomize_seed,
+                num_face
             ],
-            outputs=[file_out, html_gen_mesh, stats, seed]
+            outputs=[file_out, html_gen_mesh, stats, seed, file_export]
         ).then(
-            lambda: (gr.update(visible=False, value=False), gr.update(interactive=True), gr.update(interactive=True),
-                     gr.update(interactive=False)),
-            outputs=[export_texture, reduce_face, confirm_export, file_export],
+            lambda: (gr.update(visible=False, value=False), gr.update(interactive=True), gr.update(interactive=True)),
+            outputs=[export_texture, reduce_face, confirm_export],
         ).then(
             lambda: gr.update(selected='gen_mesh_panel'),
             outputs=[tabs_output],
@@ -648,12 +806,13 @@ Fast for very complex cases, Standard seldom use.',
                 check_box_rembg,
                 num_chunks,
                 randomize_seed,
+                texture_prompt,
+                num_face
             ],
-            outputs=[file_out, file_out2, html_gen_mesh, stats, seed]
+            outputs=[file_out, file_out2, html_gen_mesh, stats, seed, file_export]
         ).then(
-            lambda: (gr.update(visible=True, value=True), gr.update(interactive=False), gr.update(interactive=True),
-                     gr.update(interactive=False)),
-            outputs=[export_texture, reduce_face, confirm_export, file_export],
+            lambda: (gr.update(visible=False, value=True), gr.update(interactive=False), gr.update(interactive=True)),
+            outputs=[export_texture, reduce_face, confirm_export],
         ).then(
             lambda: gr.update(selected='gen_mesh_panel'),
             outputs=[tabs_output],
@@ -681,12 +840,12 @@ Fast for very complex cases, Standard seldom use.',
                            outputs=[octree_resolution])
 
         def on_export_click(file_out, file_out2, file_type, 
-                            reduce_face, export_texture, target_face_num):
+                            reduce_face, export_texture):
             if file_out is None:
                 raise gr.Error('Please generate a mesh first.')
 
             print(f'exporting {file_out}')
-            print(f'reduce face to {target_face_num}')
+            # print(f'reduce face to {target_face_num}')
             if export_texture:
                 mesh = trimesh.load(file_out2)
                 save_folder = gen_save_folder()
@@ -701,10 +860,10 @@ Fast for very complex cases, Standard seldom use.',
                                                             textured=True)
             else:
                 mesh = trimesh.load(file_out)
-                mesh = floater_remove_worker(mesh)
-                mesh = degenerate_face_remove_worker(mesh)
-                if reduce_face:
-                    mesh = face_reduce_worker(mesh, target_face_num)
+                # mesh = floater_remove_worker(mesh)
+                # mesh = degenerate_face_remove_worker(mesh)
+                # if reduce_face:
+                #     mesh = face_reduce_worker(mesh, target_face_num)
                 save_folder = gen_save_folder()
                 path = export_mesh(mesh, save_folder, textured=False, type=file_type)
 
@@ -723,7 +882,7 @@ Fast for very complex cases, Standard seldom use.',
             outputs=[tabs_output],
         ).then(
             on_export_click,
-            inputs=[file_out, file_out2, file_type, reduce_face, export_texture, target_face_num],
+            inputs=[file_out, file_out2, file_type, reduce_face, export_texture],
             outputs=[html_export_mesh, file_export]
         )
 
@@ -822,9 +981,9 @@ if __name__ == '__main__':
 
     HAS_T2I = True
     if args.enable_t23d:
-        from hy3dgen.text2image import HunyuanDiTPipeline
+        # from hy3dgen.text2image import HunyuanDiTPipeline
 
-        t2i_worker = HunyuanDiTPipeline('Tencent-Hunyuan/HunyuanDiT-v1.1-Diffusers-Distilled')
+        # t2i_worker = HunyuanDiTPipeline('Tencent-Hunyuan/HunyuanDiT-v1.1-Diffusers-Distilled')
         HAS_T2I = True
 
     from hy3dshape import FaceReducer, FloaterRemover, DegenerateFaceRemover, MeshSimplifier, \
@@ -833,12 +992,15 @@ if __name__ == '__main__':
     from hy3dshape.rembg import BackgroundRemover
 
     rmbg_worker = BackgroundRemover()
-    i23d_worker = Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(
-        args.model_path,
-        subfolder=args.subfolder,
-        use_safetensors=False,
-        device=args.device,
-    )
+    # i23d_worker = Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(
+    #     args.model_path,
+    #     subfolder=args.subfolder,
+    #     use_safetensors=False,
+    #     device=args.device,
+    # )
+    # Ignore the i23d_worker for now, use comfy flow.
+    i23d_worker = None
+
     if args.enable_flashvdm:
         mc_algo = 'mc' if args.device in ['cpu', 'mps'] else args.mc_algo
         i23d_worker.enable_flashvdm(mc_algo=mc_algo)
